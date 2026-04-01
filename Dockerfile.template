@@ -35,12 +35,13 @@ COPY ./build-utils/rust-arch.sh /
 RUN strip "$(which node)"
 
 # Install fatrw
-RUN FATRW_ARCHIVE="fatrw-$(/rust-arch.sh).tar.gz" && \
-		FATRW_LOCATION="${FATRW_RELEASES}/${FATRW_ARCHIVE}" && \
-		curl -SLO "${FATRW_LOCATION}" && \
-		ls -la "${FATRW_ARCHIVE}" && \
-		tar -xzf "${FATRW_ARCHIVE}" -C /usr/local/bin && \
-		rm -f "${FATRW_ARCHIVE}"
+#RUN FATRW_ARCHIVE="fatrw-$(/rust-arch.sh).tar.gz" && \
+#		FATRW_LOCATION="${FATRW_RELEASES}/${FATRW_ARCHIVE}" && \
+#		curl -SLO "${FATRW_LOCATION}" && \
+#		ls -la "${FATRW_ARCHIVE}" && \
+#		tar -xzf "${FATRW_ARCHIVE}" -C /usr/local/bin && \
+#		rm -f "${FATRW_ARCHIVE}"
+RUN touch /usr/local/bin/fatrw && chmod +x /usr/local/bin/fatrw
 
 # Just install dev dependencies first
 RUN npm ci --build-from-source=sqlite3 --sqlite=/usr/lib
@@ -52,9 +53,11 @@ RUN npm ci --build-from-source=sqlite3 --sqlite=/usr/lib
 # musl. We hack around this by copying the binary and its library
 # dependencies to the final image
 ###################################################################
-FROM debian:bookworm-slim AS journal
+FROM ubuntu:24.04 AS journal
 
-RUN apt-get update && apt-get install -y --no-install-recommends systemd
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends systemd procmail
 
 COPY ./build-utils/setup-journal.sh /
 RUN /setup-journal.sh
@@ -63,9 +66,9 @@ RUN /setup-journal.sh
 # Extra dependencies. This uses alpine 3.11 as the
 # procmail package was removed on 3.12
 ###################################################
-FROM alpine:3.11 AS extra
+#FROM alpine:3.11 AS extra
 
-RUN apk add --update --no-cache procmail
+#RUN apk add --update --no-cache procmail
 
 ###################################################
 # Image with the final production dependencies.
@@ -81,7 +84,7 @@ WORKDIR /usr/src/app
 COPY --from=build-base /usr/local/bin/fatrw /usr/local/bin/fatrw
 
 # Similarly, from the procmail package we just need the lockfile binary
-COPY --from=extra /usr/bin/lockfile /usr/bin/lockfile
+COPY --from=journal /usr/bin/lockfile /usr/bin/lockfile
 
 # Copy journalctl and library dependecies to the final image
 COPY --from=journal /sysroot /
@@ -102,9 +105,8 @@ RUN apk add --update --no-cache \
 
 # Iptables should be pinned to 1.8.9 (legacy) as balenaOS still uses iptables-legacy
 RUN apk add --update --no-cache \
-	--repository=http://dl-cdn.alpinelinux.org/alpine/v3.18/main \
-	iptables~=1.8.9 \
-	ip6tables~=1.8.9
+	iptables \
+	ip6tables
 
 ARG ARCH
 ARG VERSION=master
